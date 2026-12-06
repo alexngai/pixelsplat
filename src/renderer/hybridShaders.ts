@@ -603,3 +603,246 @@ void main() {
   outColor = vec4(baseCol, 1.0);
 }
 `;
+
+// ============================================================================
+// Composed 24-bit Depth Isometric Frame Shaders (Pixelworld Compositor Hook)
+// ============================================================================
+
+export const COMPOSED_ISO_LIGHT_VS = /* glsl */ `#version 300 es
+precision highp float;
+
+layout(location = 0) in vec2 a_corner;
+layout(location = 1) in vec4 a_posRad;   // (u, v, h, radiusXY)
+layout(location = 2) in vec4 a_shape;    // (radiusH, strength, isShadow, coneAngle)
+layout(location = 3) in vec4 a_color;    // (r, g, b, coneFocus)
+
+uniform vec2 u_origin;      // absolute art px top-left
+uniform vec2 u_artSize;     // art px viewport size
+uniform vec3 u_projX;       // forward projection row for sx
+uniform vec3 u_projY;       // forward projection row for sy
+
+out vec4 v_posRad;
+out vec4 v_shape;
+out vec4 v_color;
+
+void main() {
+  vec3 uvh = a_posRad.xyz;
+  float rxy = a_posRad.w;
+  float rh = a_shape.x;
+
+  float cx = dot(u_projX, uvh);
+  float cy = dot(u_projY, uvh);
+  float extX = (abs(u_projX.x) + abs(u_projX.y)) * rxy * 1.9 + abs(u_projX.z) * rh * 1.9 + 6.0;
+  float extY = (abs(u_projY.x) + abs(u_projY.y)) * rxy * 1.9 + abs(u_projY.z) * rh * 1.9 + 6.0;
+
+  vec2 s = vec2(cx, cy) + a_corner * vec2(extX, extY);
+  vec2 ndc = ((s - u_origin) / u_artSize) * 2.0 - 1.0;
+
+  gl_Position = vec4(ndc, 0.0, 1.0);
+  v_posRad = a_posRad;
+  v_shape = a_shape;
+  v_color = a_color;
+}
+`;
+
+export const COMPOSED_ISO_LIGHT_FS = /* glsl */ `#version 300 es
+precision highp float;
+
+uniform sampler2D u_frame;     // R=paletteIdx, GBA=24-bit depth (top-down canvas rows)
+uniform vec2 u_canvasSize;
+uniform vec2 u_origin;
+uniform float u_zoom;
+uniform vec2 u_depthRange;
+uniform mat3 u_invProj;        // column-major inverse: (sx, sy, depth) -> (u, v, h)
+
+in vec4 v_posRad;
+in vec4 v_shape;
+in vec4 v_color;
+
+out vec4 outColor;
+
+void main() {
+  vec2 artLocal = gl_FragCoord.xy;
+  ivec2 framePx = clamp(ivec2(floor(artLocal * u_zoom)), ivec2(0), ivec2(u_canvasSize) - ivec2(1));
+  vec4 f = texelFetch(u_frame, framePx, 0);
+  if (f.r < 0.002) discard;
+
+  float e = dot(floor(f.gba * 255.0 + 0.5), vec3(65536.0, 256.0, 1.0));
+  float z = e / 16777215.0;
+  float d = u_depthRange.x + (1.0 - z) * (u_depthRange.y - u_depthRange.x);
+  vec2 art = u_origin + floor(artLocal) + 0.5;
+  vec3 worldPos = u_invProj * vec3(art, d);
+
+  vec3 delta = worldPos - v_posRad.xyz;
+  float rxy = max(v_posRad.w, 0.01);
+  float rh = max(v_shape.x, 0.01);
+
+  if (v_shape.z > 0.5) {
+    float d2 = (delta.x * delta.x + delta.y * delta.y) / (rxy * rxy);
+    if (d2 > 2.6) discard;
+    outColor = vec4(0.0, 0.0, 0.0, exp(-1.6 * d2) * v_shape.y * 0.34);
+    return;
+  }
+
+  float d2 = (delta.x * delta.x + delta.y * delta.y) / (rxy * rxy) + (delta.z * delta.z) / (rh * rh);
+  if (d2 > 3.2) discard;
+
+  float coneWeight = 1.0;
+  if (v_color.w > 0.01) {
+    float ang = v_shape.w;
+    vec2 dir = vec2(cos(ang), sin(ang));
+    float len = length(delta.xy);
+    if (len > 0.05) coneWeight = smoothstep(0.15, 0.85, dot(delta.xy / len, dir));
+  }
+
+  float g = exp(-1.85 * d2) * coneWeight * v_shape.y;
+  if (g < 0.004) discard;
+  outColor = vec4(v_color.rgb * g * 0.25, 0.0);
+}
+`;
+
+export const COMPOSED_ISO_VOL_FS = /* glsl */ `#version 300 es
+precision highp float;
+
+uniform sampler2D u_frame;
+uniform vec2 u_canvasSize;
+uniform vec2 u_volSize;
+uniform vec2 u_depthRange;
+uniform float u_halfRes;
+
+in vec2 v_local;
+in float v_depth;
+in float v_thickness;
+in vec4 v_col;
+
+out vec4 outColor;
+
+float softDepthAt(ivec2 px, ivec2 maxPx) {
+  vec4 f = texelFetch(u_frame, clamp(px, ivec2(0), maxPx), 0);
+  if (f.r < 0.002) return 1.0;
+  float e = dot(floor(f.gba * 255.0 + 0.5), vec3(65536.0, 256.0, 1.0));
+  float z = e / 16777215.0;
+  float sceneDepth = u_depthRange.x + (1.0 - z) * (u_depthRange.y - u_depthRange.x);
+  return clamp((v_depth - sceneDepth + 0.25 * v_thickness) / v_thickness, 0.0, 1.0);
+}
+
+void main() {
+  float r2 = dot(v_local, v_local);
+  if (r2 > 9.0) discard;
+  float g = exp(-0.5 * r2);
+
+  ivec2 maxPx = ivec2(u_canvasSize) - ivec2(1);
+  vec2 uv = gl_FragCoord.xy / u_volSize;
+  float soft = 1.0;
+  if (u_halfRes > 0.5) {
+    ivec2 basePx = ivec2(floor(uv * u_canvasSize - 0.5));
+    soft = 0.25 * (
+      softDepthAt(basePx, maxPx) +
+      softDepthAt(basePx + ivec2(1, 0), maxPx) +
+      softDepthAt(basePx + ivec2(0, 1), maxPx) +
+      softDepthAt(basePx + ivec2(1, 1), maxPx)
+    );
+  } else {
+    soft = softDepthAt(ivec2(floor(uv * u_canvasSize)), maxPx);
+  }
+
+  float a = g * v_col.a * soft;
+  if (a < 0.005) discard;
+  outColor = vec4(v_col.rgb * a, a);
+}
+`;
+
+export const COMPOSED_ISO_COMP_FS = /* glsl */ `#version 300 es
+precision highp float;
+precision highp int;
+
+uniform sampler2D u_frame;     // top-down canvas rows: R=paletteIdx, GBA=24-bit depth
+uniform sampler2D u_color;     // bottom-up canvas rows: resolved base color
+uniform sampler2D u_palette;   // 256 x N palette LUT
+uniform sampler2D u_lightTex;  // art-res light accumulation
+uniform sampler2D u_volTex;    // half-art-res volumetric accumulation
+
+uniform vec2 u_canvasSize;
+uniform vec2 u_artSize;
+uniform vec2 u_origin;
+uniform float u_zoom;
+uniform int u_lutRow;
+uniform int u_shades;
+uniform int u_viewMode;        // 0=hybrid, 1=baked, 2=depth, 3=splats
+uniform float u_quantize;
+uniform float u_night;
+
+out vec4 outColor;
+
+${BAYER_4X4_GLSL}
+
+vec3 paletteAt(int idx) {
+  return texelFetch(u_palette, ivec2(clamp(idx, 0, 255), u_lutRow), 0).rgb;
+}
+
+void main() {
+  ivec2 fc = ivec2(gl_FragCoord.xy);
+  ivec2 q = ivec2(fc.x, int(u_canvasSize.y) - 1 - fc.y);
+  vec4 f = texelFetch(u_frame, q, 0);
+  vec3 baseCol = texelFetch(u_color, fc, 0).rgb;
+
+  vec2 artLocal = (vec2(q) + 0.5) / u_zoom;
+  ivec2 artPx = ivec2(floor(u_origin + artLocal));
+  ivec2 lightPx = clamp(ivec2(floor(artLocal)), ivec2(0), ivec2(u_artSize) - ivec2(1));
+  vec4 lt = texelFetch(u_lightTex, lightPx, 0);
+  vec4 vol = texture(u_volTex, (vec2(q) + 0.5) / u_canvasSize);
+  float bayer = bayerThreshold(artPx);
+
+  if (u_viewMode == 2) {
+    if (f.r < 0.002) { outColor = vec4(baseCol, 1.0); return; }
+    float e = dot(floor(f.gba * 255.0 + 0.5), vec3(65536.0, 256.0, 1.0));
+    float z = 1.0 - e / 16777215.0;
+    outColor = vec4(mix(vec3(0.08, 0.14, 0.24), vec3(0.95, 0.85, 0.55), clamp(z, 0.0, 1.0)), 1.0);
+    return;
+  }
+
+  if (u_viewMode == 3) {
+    vec3 lightVis = lt.rgb * 2.8;
+    vec3 shadowVis = vec3(0.18, 0.35, 0.65) * lt.a * 2.4;
+    vec3 volCol = vol.a > 0.001 ? vol.rgb / vol.a : vec3(0.0);
+    float va = u_quantize > 0.5 ? clamp(floor(vol.a * 4.0 + bayer) / 4.0, 0.0, 1.0) : vol.a;
+    outColor = vec4(mix(vec3(0.04, 0.05, 0.08) + lightVis + shadowVis, volCol, va), 1.0);
+    return;
+  }
+
+  int idx = int(floor(f.r * 255.0 + 0.5));
+  if (u_viewMode == 0 && idx > 0 && idx < 253) {
+    vec3 lightRGB = lt.rgb * 4.0;
+    float lightLuma = dot(lightRGB, vec3(0.30, 0.59, 0.11));
+    float cloudShadow = lt.a * 3.0;
+    if (lightLuma > 0.01 || cloudShadow > 0.01) {
+      int ramp = (idx - 1) / u_shades;
+      int shade = (idx - 1) - ramp * u_shades;
+      if (shade == 0) {
+        if (lightLuma > 1.2) baseCol = mix(baseCol, paletteAt(1 + ramp * u_shades + 1), 0.35);
+      } else {
+        float net = lightLuma * 2.4 - cloudShadow * 1.9;
+        int stepDelta = u_quantize > 0.5 ? int(floor(net + bayer)) : int(round(net));
+        int newShade = clamp(shade + stepDelta, 1, u_shades - 1);
+        baseCol = paletteAt(1 + ramp * u_shades + newShade);
+        if (lightLuma > 0.05) {
+          vec3 lampHue = lightRGB / max(lightLuma, 0.001);
+          float tintAmt = clamp(lightLuma * (u_night > 0.5 ? 0.38 : 0.16), 0.0, 0.45);
+          if (u_quantize > 0.5) tintAmt = floor(tintAmt * 4.0 + bayer) / 4.0;
+          baseCol = mix(baseCol, clamp(baseCol * 0.55 + lampHue * 0.65, 0.0, 1.0), tintAmt);
+        }
+      }
+    }
+  }
+
+  if (u_viewMode == 0 && vol.a > 0.004) {
+    vec3 volCol = vol.rgb / max(vol.a, 0.001);
+    float a = clamp(vol.a, 0.0, 0.92);
+    if (u_quantize > 0.5) a = clamp(floor(a * 4.0 + bayer) / 4.0, 0.0, 0.85);
+    baseCol = mix(baseCol, volCol, a);
+  }
+
+  outColor = vec4(baseCol, 1.0);
+}
+`;
+

@@ -3,6 +3,10 @@ import type { Mat4, Vec3 } from "../core/types";
 import { FULLSCREEN_VS, ORPHAN_CLEANUP_FS } from "../look/shaders";
 import { cacheUniforms, createFramebuffer, createTextureRGBA8, linkProgram } from "./gl";
 import {
+  COMPOSED_ISO_COMP_FS,
+  COMPOSED_ISO_LIGHT_FS,
+  COMPOSED_ISO_LIGHT_VS,
+  COMPOSED_ISO_VOL_FS,
   ISO_COMP_FS,
   ISO_LIGHT_FS,
   ISO_LIGHT_VS,
@@ -29,6 +33,37 @@ export interface IsometricTarget {
   originX: number;
   originY: number;
   depthBase: number;
+  /** Shades per palette ramp (pixelworld = 6). Default 6. */
+  shades?: number;
+}
+
+/**
+ * Input descriptor for a full-viewport composed isometric frame with 24-bit depth
+ * (directly compatible with pixelworld's Compositor OverlayPassContext).
+ */
+export interface ComposedIsometricTarget {
+  /** Composed RGBA8 texture (top-down canvas rows): R=paletteIndex (0=empty), G/B/A=24-bit depth. */
+  frameTex: WebGLTexture;
+  /** Resolved RGBA8 base color texture (bottom-up canvas rows). */
+  colorTex: WebGLTexture;
+  /** 256xN RGBA8 palette LUT texture. */
+  paletteTex: WebGLTexture;
+  /** Active palette row in paletteTex (0 = day, 1 = night). Default 0. */
+  lutRow?: number;
+  /** Canvas viewport width/height in pixels. */
+  width: number;
+  height: number;
+  /** Absolute screen (art) pixel coordinates of the view's top-left corner. */
+  origin: readonly [number, number];
+  /** Canvas pixels per art pixel. */
+  zoom: number;
+  /** [minDepth, maxDepth] mapping 24-bit depth back to world depth units. */
+  depthRange: readonly [number, number];
+  /** Forward projection rows for sx and sy (defaults to 2:1 ISO_PROJECTION). */
+  projX?: readonly [number, number, number];
+  projY?: readonly [number, number, number];
+  /** Column-major 3x3 inverse projection mapping (sx, sy, depth) -> (u, v, h). Defaults to 2:1 ISO inverse. */
+  invProj?: readonly number[];
   /** Shades per palette ramp (pixelworld = 6). Default 6. */
   shades?: number;
 }
@@ -80,12 +115,22 @@ export interface HybridRenderStats {
 const MAX_LIGHTS = 1024;
 const MAX_VOLS = 4096;
 
+const DEFAULT_ISO_PROJ_X: readonly [number, number, number] = [16, -16, 0];
+const DEFAULT_ISO_PROJ_Y: readonly [number, number, number] = [8, 8, -8];
+// Column-major inverse of [16, -16, 0; 8, 8, -8; 1, 1, 1/3]
+const DEFAULT_ISO_INV_PROJ = new Float32Array([
+  0.03125, -0.03125, 0,
+  0.015625, 0.015625, -0.09375,
+  0.375, 0.375, 0.75,
+]);
+
 /**
  * Drop-in WebGL2 hybrid lighting & volumetric pixel-art Gaussian splat renderer.
  *
  * Composites deferred 3D palette-stepping lights, negative cloud shadows, and
  * half-resolution depth-tested volumetric splats (fog, clouds, god-rays, halos)
- * directly over an external host engine's isometric BakedImage or 3D G-buffer.
+ * directly over an external host engine's isometric BakedImage, composed 24-bit
+ * depth frame (pixelworld OverlayPassContext), or 3D G-buffer.
  */
 export class HybridOverlayRenderer {
   readonly gl: WebGL2RenderingContext;
@@ -99,6 +144,10 @@ export class HybridOverlayRenderer {
   private perspVolProg: WebGLProgram;
   private perspCompProg: WebGLProgram;
 
+  private composedLightProg: WebGLProgram | null = null;
+  private composedVolProg: WebGLProgram | null = null;
+  private composedCompProg: WebGLProgram | null = null;
+
   private cleanProg: WebGLProgram;
   private presentProg: WebGLProgram;
 
@@ -108,6 +157,9 @@ export class HybridOverlayRenderer {
   private uPerspLight;
   private uPerspVol;
   private uPerspComp;
+  private uComposedLight: Record<string, WebGLUniformLocation | null> | null = null;
+  private uComposedVol: Record<string, WebGLUniformLocation | null> | null = null;
+  private uComposedComp: Record<string, WebGLUniformLocation | null> | null = null;
   private uClean;
   private uPresent;
 
@@ -611,14 +663,164 @@ export class HybridOverlayRenderer {
     };
   }
 
+  private ensureComposedProgs(): void {
+    if (this.composedLightProg) return;
+    const gl = this.gl;
+    this.composedLightProg = linkProgram(gl, COMPOSED_ISO_LIGHT_VS, COMPOSED_ISO_LIGHT_FS);
+    this.composedVolProg = linkProgram(gl, ISO_VOL_VS, COMPOSED_ISO_VOL_FS);
+    this.composedCompProg = linkProgram(gl, FULLSCREEN_VS, COMPOSED_ISO_COMP_FS);
+
+    this.uComposedLight = cacheUniforms(gl, this.composedLightProg, [
+      "u_frame", "u_canvasSize", "u_origin", "u_artSize", "u_zoom", "u_depthRange", "u_projX", "u_projY", "u_invProj",
+    ]);
+    this.uComposedVol = cacheUniforms(gl, this.composedVolProg, [
+      "u_frame", "u_canvasSize", "u_volSize", "u_origin", "u_size", "u_depthRange", "u_snap", "u_halfRes",
+    ]);
+    this.uComposedComp = cacheUniforms(gl, this.composedCompProg, [
+      "u_frame", "u_color", "u_palette", "u_lightTex", "u_volTex",
+      "u_canvasSize", "u_artSize", "u_origin", "u_zoom", "u_lutRow", "u_shades",
+      "u_viewMode", "u_quantize", "u_night",
+    ]);
+  }
+
+  /**
+   * Composite queued isometric 3D lights & depth-occluded volumetric splats directly
+   * over a full-viewport composed 24-bit depth frame (e.g. pixelworld's Compositor OverlayPassContext).
+   */
+  renderComposedIsometric(target: ComposedIsometricTarget, opts: HybridRenderOptions = {}): HybridRenderStats {
+    this.ensureComposedProgs();
+    const gl = this.gl;
+    const halfRes = opts.halfResVol !== false;
+    const quantize = opts.bayerQuantize !== false;
+    const mode = opts.viewMode ?? "hybrid";
+    const zoom = Math.max(0.01, target.zoom);
+    const artW = Math.max(1, Math.ceil(target.width / zoom));
+    const artH = Math.max(1, Math.ceil(target.height / zoom));
+    this.ensureLightVolFbos(artW, artH, halfRes);
+
+    // Ascending isometric depth (larger d = closer to camera)
+    const sortMs = this.sortVolumetrics(true);
+
+    const projX = target.projX ?? DEFAULT_ISO_PROJ_X;
+    const projY = target.projY ?? DEFAULT_ISO_PROJ_Y;
+    const invProj = target.invProj ? new Float32Array(target.invProj) : DEFAULT_ISO_INV_PROJ;
+
+    // Pass 1: Art-resolution deferred light/shadow splats
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.lightFb);
+    gl.viewport(0, 0, artW, artH);
+    gl.disable(gl.DEPTH_TEST);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    if (this.lightCount > 0 && mode !== "baked") {
+      const u = this.uComposedLight!;
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.useProgram(this.composedLightProg);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, target.frameTex);
+      gl.uniform1i(u.u_frame!, 0);
+      gl.uniform2f(u.u_canvasSize!, target.width, target.height);
+      gl.uniform2f(u.u_origin!, target.origin[0], target.origin[1]);
+      gl.uniform2f(u.u_artSize!, artW, artH);
+      gl.uniform1f(u.u_zoom!, zoom);
+      gl.uniform2f(u.u_depthRange!, target.depthRange[0], target.depthRange[1]);
+      gl.uniform3f(u.u_projX!, projX[0], projX[1], projX[2]);
+      gl.uniform3f(u.u_projY!, projY[0], projY[1], projY[2]);
+      gl.uniformMatrix3fv(u.u_invProj!, false, invProj);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.lightInstVbo);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.lightBuf.subarray(0, this.lightCount * 12));
+      gl.bindVertexArray(this.lightVao);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.lightCount);
+    }
+
+    // Pass 2: Half-art-res (or art-res) 24-bit depth-occluded volumetric splats
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.volFb);
+    gl.viewport(0, 0, this.volW, this.volH);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    if (this.volCount > 0 && mode !== "baked") {
+      const u = this.uComposedVol!;
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.useProgram(this.composedVolProg);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, target.frameTex);
+      gl.uniform1i(u.u_frame!, 0);
+      gl.uniform2f(u.u_canvasSize!, target.width, target.height);
+      gl.uniform2f(u.u_volSize!, this.volW, this.volH);
+      gl.uniform2f(u.u_origin!, target.origin[0], target.origin[1]);
+      gl.uniform2f(u.u_size!, artW, artH);
+      gl.uniform2f(u.u_depthRange!, target.depthRange[0], target.depthRange[1]);
+      gl.uniform1f(u.u_snap!, quantize ? 1 : 0);
+      gl.uniform1f(u.u_halfRes!, halfRes ? 1 : 0);
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.volInstVbo);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, this.volSorted.subarray(0, this.volCount * 12));
+      gl.bindVertexArray(this.volVao);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, this.volCount);
+    }
+
+    // Pass 3: World-anchored Bayer composite to target framebuffer
+    const outW = opts.outputWidth ?? target.width;
+    const outH = opts.outputHeight ?? target.height;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, opts.outputFramebuffer ?? null);
+    gl.viewport(0, 0, outW, outH);
+    gl.disable(gl.BLEND);
+    gl.useProgram(this.composedCompProg);
+
+    const u = this.uComposedComp!;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, target.frameTex);
+    gl.uniform1i(u.u_frame!, 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, target.colorTex);
+    gl.uniform1i(u.u_color!, 1);
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, target.paletteTex);
+    gl.uniform1i(u.u_palette!, 2);
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, this.lightTex);
+    gl.uniform1i(u.u_lightTex!, 3);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, this.volTex);
+    gl.uniform1i(u.u_volTex!, 4);
+
+    const modeInt = mode === "hybrid" ? 0 : mode === "baked" ? 1 : mode === "depth" ? 2 : 3;
+    gl.uniform2f(u.u_canvasSize!, target.width, target.height);
+    gl.uniform2f(u.u_artSize!, artW, artH);
+    gl.uniform2f(u.u_origin!, target.origin[0], target.origin[1]);
+    gl.uniform1f(u.u_zoom!, zoom);
+    gl.uniform1i(u.u_lutRow!, target.lutRow ?? (opts.night ? 1 : 0));
+    gl.uniform1i(u.u_shades!, target.shades ?? 6);
+    gl.uniform1i(u.u_viewMode!, modeInt);
+    gl.uniform1f(u.u_quantize!, quantize ? 1 : 0);
+    gl.uniform1f(u.u_night!, opts.night ? 1 : 0);
+
+    gl.bindVertexArray(this.emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindVertexArray(null);
+
+    return {
+      lightSplats: this.lightCount,
+      volSplats: this.volCount,
+      sortMs,
+      volWidth: this.volW,
+      volHeight: this.volH,
+    };
+  }
+
   dispose(): void {
     const gl = this.gl;
     for (const p of [
       this.isoLightProg, this.isoVolProg, this.isoCompProg,
       this.perspLightProg, this.perspVolProg, this.perspCompProg,
+      this.composedLightProg, this.composedVolProg, this.composedCompProg,
       this.cleanProg, this.presentProg,
     ]) {
-      gl.deleteProgram(p);
+      if (p) gl.deleteProgram(p);
     }
     for (const b of [this.quadVbo, this.lightInstVbo, this.volInstVbo]) gl.deleteBuffer(b);
     for (const v of [this.lightVao, this.volVao, this.emptyVao]) gl.deleteVertexArray(v);
