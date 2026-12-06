@@ -2,8 +2,8 @@
 
 ## Pre-publish checklist (one-time for `0.1.0`)
 
-1. **Rename & make repository public**
-   - Rename `alexngai/gaussian-splats` → `alexngai/pixelsplat` and set visibility to **Public** (required for npm `--provenance` and Trusted Publishing).
+1. **Verify repository visibility & merge PR #1**
+   - Ensure `alexngai/pixelsplat` visibility is **Public** (required for npm `--provenance` and Trusted Publishing).
    - Merge PR #1 into `main`.
 2. **Verify package locally**
    ```sh
