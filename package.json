@@ -7,7 +7,14 @@
   "sideEffects": false,
   "repository": {
     "type": "git",
-    "url": "https://github.com/alexngai/gaussian-splats.git"
+    "url": "git+https://github.com/alexngai/pixelsplat.git"
+  },
+  "homepage": "https://github.com/alexngai/pixelsplat#readme",
+  "bugs": {
+    "url": "https://github.com/alexngai/pixelsplat/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "keywords": [
     "gaussian-splatting",
@@ -53,7 +60,8 @@
     "build:examples": "node scripts/build-examples.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "npm run typecheck && npm test && npm run build"
+    "check": "npm run typecheck && npm test && npm run build",
+    "prepublishOnly": "npm run check"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
