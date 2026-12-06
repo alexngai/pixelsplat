@@ -37,6 +37,41 @@ describe("pixelsplat/ingest PLY round-trip", () => {
     expect(Math.abs(b - 40)).toBeLessThanOrEqual(2);
   });
 
+  it("reads rot_0..3 as (w, x, y, z) and rotates covariance correctly under flipY", () => {
+    // Binary 3DGS PLY: x y z scale_0..2 (log) rot_0..3 (w, x, y, z)
+    const writePly = (rows: number[][]): Uint8Array => {
+      const names = ["x", "y", "z", "scale_0", "scale_1", "scale_2", "rot_0", "rot_1", "rot_2", "rot_3"];
+      const header = new TextEncoder().encode(
+        ["ply", "format binary_little_endian 1.0", `element vertex ${rows.length}`,
+          ...names.map((n) => `property float ${n}`), "end_header\n"].join("\n"),
+      );
+      const out = new Uint8Array(header.length + rows.length * names.length * 4);
+      out.set(header);
+      const view = new DataView(out.buffer, header.length);
+      rows.flat().forEach((v, i) => view.setFloat32(i * 4, v, true));
+      return out;
+    };
+    const cov = (d: Float32Array, i = 0) => {
+      const o = i * SPLAT_STRIDE;
+      return [d[o + 4]!, d[o + 5]!, d[o + 6]!, d[o + 8]!, d[o + 9]!, d[o + 10]!];
+    };
+    const logS = [Math.log(2), Math.log(0.5), Math.log(1)];
+
+    // 45° about Z, scales (2, 0.5, 1): Σ = R diag(4, 0.25, 1) Rᵀ
+    const h = Math.PI / 8;
+    const zRot = cov(parsePly(writePly([[0, 0, 0, ...logS, Math.cos(h), 0, 0, Math.sin(h)]])).data);
+    [2.125, 1.875, 0, 2.125, 0, 1].forEach((v, i) => expect(zRot[i]).toBeCloseTo(v, 5));
+
+    // Arbitrary rotation: flipY must equal a 180° turn about X applied to position and covariance
+    const bytes = writePly([[1, 2, 3, ...logS, 0.8, 0.3, 0.4, 0.33]]);
+    const plain = parsePly(bytes).data;
+    const flipped = parsePly(bytes, { flipY: true }).data;
+    expect([flipped[0], flipped[1], flipped[2]]).toEqual([1, -2, -3]);
+    const c = cov(plain);
+    const expected = [c[0]!, -c[1]!, -c[2]!, c[3]!, c[4]!, c[5]!];
+    cov(flipped).forEach((v, i) => expect(v).toBeCloseTo(expected[i]!, 5));
+  });
+
   it("parses ASCII PLY with uchar RGB colors", () => {
     const ascii = [
       "ply",

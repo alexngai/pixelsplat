@@ -53,7 +53,7 @@ export interface ComposedIsometricTarget {
   /** Canvas viewport width/height in pixels. */
   width: number;
   height: number;
-  /** Absolute screen (art) pixel coordinates of the view's top-left corner. */
+  /** Absolute screen (art) pixel coordinates of the view's top-left corner (may be fractional). */
   origin: readonly [number, number];
   /** Canvas pixels per art pixel. */
   zoom: number;
@@ -310,7 +310,12 @@ export class HybridOverlayRenderer {
     return true;
   }
 
-  /** Push a projected 2D volumetric Gaussian splat (sorted automatically via O(N) bucket sort). */
+  /**
+   * Push a projected 2D volumetric Gaussian splat (sorted automatically via O(N) bucket sort).
+   * `posX/posY`: absolute screen art px (isometric paths) or NDC (perspective). `depth`: iso depth
+   * (larger = nearer) or positive view Z (perspective). `rx/ry`: std-dev in target art/G-buffer px,
+   * independent of `halfResVol`.
+   */
   pushVolumetric(
     posX: number,
     posY: number,
@@ -575,7 +580,8 @@ export class HybridOverlayRenderer {
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, target.gbufTex);
       gl.uniform1i(this.uPerspVol.u_gbuf, 0);
-      gl.uniform2f(this.uPerspVol.u_size, this.volW, this.volH);
+      // Radii are in G-buffer pixels whatever the volumetric resolution (matches the iso paths)
+      gl.uniform2f(this.uPerspVol.u_size, target.width, target.height);
       gl.uniform2f(this.uPerspVol.u_gbufSize, target.width, target.height);
       gl.uniform2f(this.uPerspVol.u_volSize, this.volW, this.volH);
       gl.uniform1f(this.uPerspVol.u_farPlane, target.farPlane);
@@ -671,14 +677,16 @@ export class HybridOverlayRenderer {
     this.composedCompProg = linkProgram(gl, FULLSCREEN_VS, COMPOSED_ISO_COMP_FS);
 
     this.uComposedLight = cacheUniforms(gl, this.composedLightProg, [
-      "u_frame", "u_canvasSize", "u_origin", "u_artSize", "u_zoom", "u_depthRange", "u_projX", "u_projY", "u_invProj",
+      "u_frame", "u_canvasSize", "u_origin", "u_viewOrigin", "u_artSize", "u_zoom", "u_depthRange",
+      "u_projX", "u_projY", "u_invProj",
     ]);
     this.uComposedVol = cacheUniforms(gl, this.composedVolProg, [
-      "u_frame", "u_canvasSize", "u_volSize", "u_origin", "u_size", "u_depthRange", "u_snap", "u_halfRes",
+      "u_frame", "u_canvasSize", "u_volSize", "u_origin", "u_viewOrigin", "u_zoom", "u_size", "u_depthRange",
+      "u_snap", "u_halfRes",
     ]);
     this.uComposedComp = cacheUniforms(gl, this.composedCompProg, [
       "u_frame", "u_color", "u_palette", "u_lightTex", "u_volTex",
-      "u_canvasSize", "u_artSize", "u_origin", "u_zoom", "u_lutRow", "u_shades",
+      "u_canvasSize", "u_artSize", "u_origin", "u_viewOrigin", "u_zoom", "u_lutRow", "u_shades",
       "u_viewMode", "u_quantize", "u_night",
     ]);
   }
@@ -694,8 +702,13 @@ export class HybridOverlayRenderer {
     const quantize = opts.bayerQuantize !== false;
     const mode = opts.viewMode ?? "hybrid";
     const zoom = Math.max(0.01, target.zoom);
-    const artW = Math.max(1, Math.ceil(target.width / zoom));
-    const artH = Math.max(1, Math.ceil(target.height / zoom));
+    // Light/vol grids sit on whole art pixels from floor(origin); the host's origin is usually
+    // fractional while scrolling, so the grid needs one extra column and row to cover the view.
+    const [viewX, viewY] = target.origin;
+    const gridX = Math.floor(viewX);
+    const gridY = Math.floor(viewY);
+    const artW = Math.max(1, Math.ceil(target.width / zoom)) + 1;
+    const artH = Math.max(1, Math.ceil(target.height / zoom)) + 1;
     this.ensureLightVolFbos(artW, artH, halfRes);
 
     // Ascending isometric depth (larger d = closer to camera)
@@ -721,7 +734,8 @@ export class HybridOverlayRenderer {
       gl.bindTexture(gl.TEXTURE_2D, target.frameTex);
       gl.uniform1i(u.u_frame!, 0);
       gl.uniform2f(u.u_canvasSize!, target.width, target.height);
-      gl.uniform2f(u.u_origin!, target.origin[0], target.origin[1]);
+      gl.uniform2f(u.u_origin!, gridX, gridY);
+      gl.uniform2f(u.u_viewOrigin!, viewX, viewY);
       gl.uniform2f(u.u_artSize!, artW, artH);
       gl.uniform1f(u.u_zoom!, zoom);
       gl.uniform2f(u.u_depthRange!, target.depthRange[0], target.depthRange[1]);
@@ -751,7 +765,9 @@ export class HybridOverlayRenderer {
       gl.uniform1i(u.u_frame!, 0);
       gl.uniform2f(u.u_canvasSize!, target.width, target.height);
       gl.uniform2f(u.u_volSize!, this.volW, this.volH);
-      gl.uniform2f(u.u_origin!, target.origin[0], target.origin[1]);
+      gl.uniform2f(u.u_origin!, gridX, gridY);
+      gl.uniform2f(u.u_viewOrigin!, viewX, viewY);
+      gl.uniform1f(u.u_zoom!, zoom);
       gl.uniform2f(u.u_size!, artW, artH);
       gl.uniform2f(u.u_depthRange!, target.depthRange[0], target.depthRange[1]);
       gl.uniform1f(u.u_snap!, quantize ? 1 : 0);
@@ -791,7 +807,8 @@ export class HybridOverlayRenderer {
     const modeInt = mode === "hybrid" ? 0 : mode === "baked" ? 1 : mode === "depth" ? 2 : 3;
     gl.uniform2f(u.u_canvasSize!, target.width, target.height);
     gl.uniform2f(u.u_artSize!, artW, artH);
-    gl.uniform2f(u.u_origin!, target.origin[0], target.origin[1]);
+    gl.uniform2f(u.u_origin!, gridX, gridY);
+    gl.uniform2f(u.u_viewOrigin!, viewX, viewY);
     gl.uniform1f(u.u_zoom!, zoom);
     gl.uniform1i(u.u_lutRow!, target.lutRow ?? (opts.night ? 1 : 0));
     gl.uniform1i(u.u_shades!, target.shades ?? 6);

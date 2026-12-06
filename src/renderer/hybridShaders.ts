@@ -616,8 +616,8 @@ layout(location = 1) in vec4 a_posRad;   // (u, v, h, radiusXY)
 layout(location = 2) in vec4 a_shape;    // (radiusH, strength, isShadow, coneAngle)
 layout(location = 3) in vec4 a_color;    // (r, g, b, coneFocus)
 
-uniform vec2 u_origin;      // absolute art px top-left
-uniform vec2 u_artSize;     // art px viewport size
+uniform vec2 u_origin;      // art grid origin: absolute art px of light texel (0, 0) = floor(view origin)
+uniform vec2 u_artSize;     // art grid size in art px
 uniform vec3 u_projX;       // forward projection row for sx
 uniform vec3 u_projY;       // forward projection row for sy
 
@@ -650,7 +650,8 @@ precision highp float;
 
 uniform sampler2D u_frame;     // R=paletteIdx, GBA=24-bit depth (top-down canvas rows)
 uniform vec2 u_canvasSize;
-uniform vec2 u_origin;
+uniform vec2 u_origin;         // art grid origin (whole art px), shared with the VS
+uniform vec2 u_viewOrigin;     // exact (fractional) view origin in absolute art px
 uniform float u_zoom;
 uniform vec2 u_depthRange;
 uniform mat3 u_invProj;        // column-major inverse: (sx, sy, depth) -> (u, v, h)
@@ -662,16 +663,17 @@ in vec4 v_color;
 out vec4 outColor;
 
 void main() {
-  vec2 artLocal = gl_FragCoord.xy;
-  ivec2 framePx = clamp(ivec2(floor(artLocal * u_zoom)), ivec2(0), ivec2(u_canvasSize) - ivec2(1));
-  vec4 f = texelFetch(u_frame, framePx, 0);
+  // Each light texel is one absolute art pixel; read the frame at that art pixel's centre
+  // (clamped, so art pixels cut by the canvas edge read their visible part)
+  vec2 art = u_origin + floor(gl_FragCoord.xy);
+  ivec2 framePx = ivec2(floor((art + 0.5 - u_viewOrigin) * u_zoom));
+  vec4 f = texelFetch(u_frame, clamp(framePx, ivec2(0), ivec2(u_canvasSize) - ivec2(1)), 0);
   if (f.r < 0.002) discard;
 
   float e = dot(floor(f.gba * 255.0 + 0.5), vec3(65536.0, 256.0, 1.0));
   float z = e / 16777215.0;
   float d = u_depthRange.x + (1.0 - z) * (u_depthRange.y - u_depthRange.x);
-  vec2 art = u_origin + floor(artLocal) + 0.5;
-  vec3 worldPos = u_invProj * vec3(art, d);
+  vec3 worldPos = u_invProj * vec3(art + 0.5, d);
 
   vec3 delta = worldPos - v_posRad.xyz;
   float rxy = max(v_posRad.w, 0.01);
@@ -707,6 +709,10 @@ precision highp float;
 uniform sampler2D u_frame;
 uniform vec2 u_canvasSize;
 uniform vec2 u_volSize;
+uniform vec2 u_size;           // art grid size, shared with the VS
+uniform vec2 u_origin;         // art grid origin (whole art px), shared with the VS
+uniform vec2 u_viewOrigin;     // exact (fractional) view origin in absolute art px
+uniform float u_zoom;
 uniform vec2 u_depthRange;
 uniform float u_halfRes;
 
@@ -717,8 +723,10 @@ in vec4 v_col;
 
 out vec4 outColor;
 
-float softDepthAt(ivec2 px, ivec2 maxPx) {
-  vec4 f = texelFetch(u_frame, clamp(px, ivec2(0), maxPx), 0);
+// Soft occlusion against the frame at grid art pixel a (read at the art pixel's centre)
+float softDepthAt(vec2 a) {
+  ivec2 px = ivec2(floor((u_origin + a + 0.5 - u_viewOrigin) * u_zoom));
+  vec4 f = texelFetch(u_frame, clamp(px, ivec2(0), ivec2(u_canvasSize) - ivec2(1)), 0);
   if (f.r < 0.002) return 1.0;
   float e = dot(floor(f.gba * 255.0 + 0.5), vec3(65536.0, 256.0, 1.0));
   float z = e / 16777215.0;
@@ -731,19 +739,19 @@ void main() {
   if (r2 > 9.0) discard;
   float g = exp(-0.5 * r2);
 
-  ivec2 maxPx = ivec2(u_canvasSize) - ivec2(1);
-  vec2 uv = gl_FragCoord.xy / u_volSize;
+  vec2 gridPos = gl_FragCoord.xy / u_volSize * u_size;
   float soft = 1.0;
   if (u_halfRes > 0.5) {
-    ivec2 basePx = ivec2(floor(uv * u_canvasSize - 0.5));
+    // Average the 2x2 art pixels this half-res texel covers
+    vec2 a = floor(gridPos - 0.5);
     soft = 0.25 * (
-      softDepthAt(basePx, maxPx) +
-      softDepthAt(basePx + ivec2(1, 0), maxPx) +
-      softDepthAt(basePx + ivec2(0, 1), maxPx) +
-      softDepthAt(basePx + ivec2(1, 1), maxPx)
+      softDepthAt(a) +
+      softDepthAt(a + vec2(1.0, 0.0)) +
+      softDepthAt(a + vec2(0.0, 1.0)) +
+      softDepthAt(a + vec2(1.0, 1.0))
     );
   } else {
-    soft = softDepthAt(ivec2(floor(uv * u_canvasSize)), maxPx);
+    soft = softDepthAt(floor(gridPos));
   }
 
   float a = g * v_col.a * soft;
@@ -763,8 +771,9 @@ uniform sampler2D u_lightTex;  // art-res light accumulation
 uniform sampler2D u_volTex;    // half-art-res volumetric accumulation
 
 uniform vec2 u_canvasSize;
-uniform vec2 u_artSize;
-uniform vec2 u_origin;
+uniform vec2 u_artSize;        // art grid size of u_lightTex / u_volTex
+uniform vec2 u_origin;         // art grid origin (whole art px)
+uniform vec2 u_viewOrigin;     // exact (fractional) view origin in absolute art px
 uniform float u_zoom;
 uniform int u_lutRow;
 uniform int u_shades;
@@ -786,11 +795,12 @@ void main() {
   vec4 f = texelFetch(u_frame, q, 0);
   vec3 baseCol = texelFetch(u_color, fc, 0).rgb;
 
-  vec2 artLocal = (vec2(q) + 0.5) / u_zoom;
-  ivec2 artPx = ivec2(floor(u_origin + artLocal));
-  ivec2 lightPx = clamp(ivec2(floor(artLocal)), ivec2(0), ivec2(u_artSize) - ivec2(1));
+  // Same art pixel the host uses for this canvas pixel: floor(origin + q / zoom)
+  vec2 gridPos = u_viewOrigin - u_origin + (vec2(q) + 0.5) / u_zoom;
+  ivec2 artPx = ivec2(u_origin) + ivec2(floor(gridPos));
+  ivec2 lightPx = clamp(ivec2(floor(gridPos)), ivec2(0), ivec2(u_artSize) - ivec2(1));
   vec4 lt = texelFetch(u_lightTex, lightPx, 0);
-  vec4 vol = texture(u_volTex, (vec2(q) + 0.5) / u_canvasSize);
+  vec4 vol = texture(u_volTex, gridPos / u_artSize);
   float bayer = bayerThreshold(artPx);
 
   if (u_viewMode == 2) {

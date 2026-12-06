@@ -1,6 +1,6 @@
 import { SplatBuffer } from "../core/buffer";
-import { unpackRGB } from "../core/math";
-import { SPLAT_STRIDE, type SplatOptions } from "../core/types";
+import { quatScaleCovariance, unpackRGB } from "../core/math";
+import { SPLAT_STRIDE, type Cov3 } from "../core/types";
 
 const SH_C0 = 0.28209479177387814;
 
@@ -52,7 +52,11 @@ function sigmoid(x: number): number {
 export interface PlyParseOptions {
   /** Global uniform scale applied to positions and radii. Default 1. */
   scale?: number;
-  /** Flip Y axis (helpful when loading COLMAP / Y-down 3DGS captures into Y-up space). Default false. */
+  /**
+   * Convert Y-down captures (COLMAP / most 3DGS training output) to Y-up by rotating the scene
+   * 180° about X (`y → -y`, `z → -z`, covariances rotated to match). A rotation, not a mirror,
+   * so handedness is preserved. Default false.
+   */
   flipY?: boolean;
   /** Minimum opacity threshold; splats below this are skipped. Default 0.02. */
   minOpacity?: number;
@@ -136,9 +140,10 @@ export function parsePly(input: ArrayBuffer | Uint8Array, opts: PlyParseOptions 
     const opacity = hasOpacity ? sigmoid(rawOp) : 1.0;
     if (opacity < minOpacity) return;
 
+    const flip = flipY ? -1 : 1;
     const x = read("x", 0) * scale;
-    const y = read("y", 0) * scale * (flipY ? -1 : 1);
-    const z = read("z", 0) * scale;
+    const y = read("y", 0) * scale * flip;
+    const z = read("z", 0) * scale * flip;
 
     let r = 200, g = 200, b = 200;
     if (hasSH) {
@@ -158,17 +163,13 @@ export function parsePly(input: ArrayBuffer | Uint8Array, opts: PlyParseOptions 
     const sy = hasScale ? Math.exp(read("scale_1", -3)) * scale : 0.05 * scale;
     const sz = hasScale ? Math.exp(read("scale_2", -3)) * scale : 0.05 * scale;
 
-    const splatOpts: SplatOptions = { opacity, materialId };
-    if (hasRot) {
-      // Standard 3DGS PLY stores quaternion as (rot_0=w, rot_1=x, rot_2=y, rot_3=z)
-      const qw = read("rot_0", 1);
-      const qx = read("rot_1", 0);
-      const qy = read("rot_2", 0) * (flipY ? -1 : 1);
-      const qz = read("rot_3", 0);
-      out.addEllipsoid([x, y, z], [qx, qy, qz, qw], [sx, sy, sz], [r, g, b], splatOpts);
-    } else {
-      out.addEllipsoid([x, y, z], [0, 0, 0, 1], [sx, sy, sz], [r, g, b], splatOpts);
-    }
+    // Standard 3DGS PLY stores quaternion as (rot_0=w, rot_1=x, rot_2=y, rot_3=z)
+    const c = hasRot
+      ? quatScaleCovariance(read("rot_1", 0), read("rot_2", 0), read("rot_3", 0), read("rot_0", 1), sx, sy, sz)
+      : quatScaleCovariance(0, 0, 0, 1, sx, sy, sz);
+    // R Σ Rᵀ with R = diag(1, -1, -1): only the x-y and x-z terms change sign
+    const cov: Cov3 = flipY ? [c[0], -c[1], -c[2], c[3], c[4], c[5]] : c;
+    out.addRaw([x, y, z], cov, [r, g, b], { opacity, materialId });
   };
 
   if (format === "binary_little_endian") {

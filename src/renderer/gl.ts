@@ -88,6 +88,20 @@ export function createTextureRGBA32F(
   return tex;
 }
 
+/** Create an empty RGBA16F render target (color-renderable and blendable with `EXT_color_buffer_float`). */
+export function createTextureRGBA16F(gl: WebGL2RenderingContext, width: number, height: number): WebGLTexture {
+  const tex = gl.createTexture();
+  if (!tex) throw new Error("Failed to allocate RGBA16F WebGLTexture");
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  return tex;
+}
+
 /** Create a framebuffer bound to one or more color textures. */
 export function createFramebuffer(
   gl: WebGL2RenderingContext,

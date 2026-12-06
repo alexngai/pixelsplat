@@ -6,6 +6,7 @@ import { FULLSCREEN_VS, ORPHAN_CLEANUP_FS } from "../look/shaders";
 import {
   cacheUniforms,
   createFramebuffer,
+  createTextureRGBA16F,
   createTextureRGBA32F,
   createTextureRGBA8,
   linkProgram,
@@ -104,6 +105,12 @@ export class PixelSplatRenderer {
   private cleanColorTex: WebGLTexture | null = null;
   private cleanFb: WebGLFramebuffer | null = null;
 
+  /**
+   * Depth/material targets are RGBA16F when `EXT_color_buffer_float` exists (nearly all WebGL2).
+   * RGBA8 fallback keeps working but quantizes the premultiplied depth enough to speckle outlines.
+   */
+  private readonly floatDepth: boolean;
+
   private palRgbScratch = new Float32Array(64 * 3);
   private palLabScratch = new Float32Array(64 * 3);
 
@@ -127,6 +134,7 @@ export class PixelSplatRenderer {
     }
 
     const gl = this.gl;
+    this.floatDepth = gl.getExtension("EXT_color_buffer_float") !== null;
     this.splatProg = linkProgram(gl, FULL_SPLAT_VS, FULL_SPLAT_FS);
     this.postProg = linkProgram(gl, FULLSCREEN_VS, FULL_POST_FS);
     this.cleanProg = linkProgram(gl, FULLSCREEN_VS, ORPHAN_CLEANUP_FS);
@@ -221,12 +229,15 @@ export class PixelSplatRenderer {
       if (tex) gl.deleteTexture(tex);
     }
 
+    const depthTex = () =>
+      this.floatDepth ? createTextureRGBA16F(gl, w, h) : createTextureRGBA8(gl, w, h, null, gl.NEAREST);
+
     this.rawColorTex = createTextureRGBA8(gl, w, h, null, gl.NEAREST);
-    this.rawDepthMatTex = createTextureRGBA8(gl, w, h, null, gl.NEAREST);
+    this.rawDepthMatTex = depthTex();
     this.rawFb = createFramebuffer(gl, [this.rawColorTex, this.rawDepthMatTex]);
 
     this.postColorTex = createTextureRGBA8(gl, w, h, null, gl.NEAREST);
-    this.postDepthTex = createTextureRGBA8(gl, w, h, null, gl.NEAREST);
+    this.postDepthTex = depthTex();
     this.postFb = createFramebuffer(gl, [this.postColorTex, this.postDepthTex]);
 
     this.cleanColorTex = createTextureRGBA8(gl, w, h, null, gl.NEAREST);
