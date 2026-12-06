@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>pixelsplat — Hybrid Depth-Composited Overlay Demo</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #121722;
+      --border: #252f42;
+      --text: #e6ecf8;
+      --muted: #8b9bb8;
+      --accent: #f0b860;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; background: var(--bg); color: var(--text); font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; overflow: hidden; }
+    .app { display: grid; grid-template-columns: 1fr 270px; grid-template-rows: 46px 1fr; height: 100vh; }
+    header {
+      grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; }
+    .brand h1 { font-size: 14px; font-weight: 700; }
+    .brand span { font-size: 11px; color: var(--muted); }
+    .tabs { display: flex; gap: 4px; background: var(--bg); padding: 3px; border-radius: 7px; border: 1px solid var(--border); }
+    .tabs button {
+      background: transparent; border: none; color: var(--muted); padding: 4px 10px; border-radius: 5px;
+      font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .tabs button.active { background: #1e283b; color: var(--text); }
+    .stage { position: relative; background: #07090d; overflow: hidden; }
+    canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    .hud {
+      position: absolute; left: 12px; bottom: 12px;
+      background: rgba(11, 14, 20, 0.82); border: 1px solid var(--border); border-radius: 7px;
+      padding: 6px 10px; font-family: ui-monospace, monospace; font-size: 11px; color: #b9c8e4;
+      pointer-events: none;
+    }
+    aside {
+      background: var(--panel); border-left: 1px solid var(--border); padding: 14px;
+      display: flex; flex-direction: column; gap: 14px; overflow-y: auto;
+    }
+    .sec h2 { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 8px; }
+    .seg { display: flex; gap: 4px; background: var(--bg); padding: 3px; border-radius: 6px; border: 1px solid var(--border); }
+    .seg button { flex: 1; background: transparent; border: none; color: var(--muted); padding: 5px 6px; border-radius: 4px; font-size: 11px; font-weight: 600; cursor: pointer; }
+    .seg button.active { background: #202a3d; color: var(--text); }
+    .chk { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #cfd8ea; padding: 3px 0; cursor: pointer; }
+    .chk input { accent-color: var(--accent); cursor: pointer; }
+    .note { font-size: 11px; line-height: 1.45; color: var(--muted); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <h1>pixelsplat/renderer</h1>
+        <span>HybridOverlayRenderer · Isometric 16-bit Depth + Palette-Stepping Lights + Half-Res Volumetrics</span>
+      </div>
+      <div class="tabs" id="viewTabs">
+        <button data-mode="hybrid" class="active">Hybrid</button>
+        <button data-mode="baked">Baked Only</button>
+        <button data-mode="depth">16-bit Depth</button>
+        <button data-mode="splats">Splats Only</button>
+      </div>
+    </header>
+    <div class="stage">
+      <canvas id="glCanvas"></canvas>
+      <div class="hud" id="hud">Initializing WebGL2…</div>
+    </div>
+    <aside>
+      <div class="sec">
+        <h2>Time of Day</h2>
+        <div class="seg" id="timeTabs">
+          <button data-night="1" class="active">Night Lamps</button>
+          <button data-night="0">Day + Clouds</button>
+        </div>
+      </div>
+      <div class="sec">
+        <h2>Pipeline Toggles</h2>
+        <label class="chk"><span>4×4 Bayer Quantize</span><input id="chkQuant" type="checkbox" checked /></label>
+        <label class="chk"><span>Half-Res (0.5×) Vol FBO</span><input id="chkHalf" type="checkbox" checked /></label>
+        <label class="chk"><span>Animated Lights &amp; Fog</span><input id="chkAnim" type="checkbox" checked /></label>
+      </div>
+      <div class="note">
+        <strong>Zero-dependency dogfood demo:</strong> Software-bakes a synthetic isometric courtyard into
+        <code>RGBA8</code> (<code>R=paletteIdx</code>, <code>G/B=16-bit depth</code>) matching
+        <code>pixelworld</code>'s <code>BakedImage</code> format, then composites real-time 3D lights,
+        negative cloud shadows, and depth-occluded volumetric splats via <code>HybridOverlayRenderer</code>.
+      </div>
+    </aside>
+  </div>
+  <script type="module">/*__INLINE_JS__*/</script>
+</body>
+</html>

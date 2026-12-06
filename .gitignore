@@ -1,0 +1,7 @@
+node_modules/
+dist/
+examples/*/dist/
+*.png
+*.gif
+*.mp4
+.DS_Store

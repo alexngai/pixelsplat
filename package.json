@@ -1,0 +1,66 @@
+{
+  "name": "pixelsplat",
+  "version": "0.1.0",
+  "description": "Zero-dependency TypeScript WebGL2 library for pixel-art 3D Gaussian splats — full-scene and hybrid depth-composited lighting & volumetrics.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/alexngai/gaussian-splats.git"
+  },
+  "keywords": [
+    "gaussian-splatting",
+    "3dgs",
+    "pixel-art",
+    "webgl2",
+    "volumetrics",
+    "dithering",
+    "oklab",
+    "isometric",
+    "game-engine"
+  ],
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js"
+    },
+    "./look": {
+      "types": "./dist/look/index.d.ts",
+      "import": "./dist/look/index.js"
+    },
+    "./renderer": {
+      "types": "./dist/renderer/index.d.ts",
+      "import": "./dist/renderer/index.js"
+    },
+    "./ingest": {
+      "types": "./dist/ingest/index.d.ts",
+      "import": "./dist/ingest/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:examples": "node scripts/build-examples.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^5.8.0",
+    "vitest": "^3.1.0"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
