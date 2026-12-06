@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>pixelsplat — Standalone Full-Scene WebGL2 Demo</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #0d1016; color: #e6e8ec;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      font-size: 13px; -webkit-font-smoothing: antialiased;
+    }
+    .app { display: grid; grid-template-columns: 1fr 290px; grid-template-rows: 48px 1fr; width: 100%; height: 100%; }
+    .topbar {
+      grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between;
+      padding: 0 16px; background: #131720; border-bottom: 1px solid #222938; gap: 12px;
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; }
+    .brand h1 { margin: 0; font-size: 14px; font-weight: 600; color: #f3f5f8; }
+    .brand .sub { font-size: 12px; color: #8892a6; }
+    .tabs, .seg { display: flex; gap: 4px; background: #0d1016; padding: 3px; border-radius: 7px; border: 1px solid #222938; }
+    .seg { display: grid; grid-template-columns: 1fr 1fr 1fr; }
+    .btn {
+      appearance: none; border: 1px solid transparent; background: transparent; color: #9ba5b8;
+      font: inherit; font-size: 12px; font-weight: 500; padding: 4px 10px; border-radius: 5px; cursor: pointer;
+    }
+    .btn:hover { color: #eef1f6; background: #1c2230; }
+    .btn[data-active="true"] { background: #232b3b; color: #f4d38a; border-color: #364154; }
+    .viewport { position: relative; overflow: hidden; background: #07060c; }
+    #gl-canvas { display: block; width: 100%; height: 100%; cursor: grab; image-rendering: pixelated; }
+    #gl-canvas:active { cursor: grabbing; }
+    .hud-bottom { position: absolute; left: 14px; right: 14px; bottom: 12px; display: flex; justify-content: space-between; gap: 10px; pointer-events: none; }
+    .chip {
+      background: rgba(14, 18, 26, 0.85); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; padding: 5px 10px;
+      font-size: 12px; color: #b7c0d1; font-variant-numeric: tabular-nums;
+    }
+    #error-banner {
+      display: none; position: absolute; top: 14px; left: 14px; right: 14px;
+      padding: 10px 14px; background: #3a1418; border: 1px solid #8a2b34; color: #ffd7db;
+      border-radius: 6px; font-family: ui-monospace, monospace; font-size: 12px;
+    }
+    .panel { background: #131720; border-left: 1px solid #222938; padding: 14px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+    .section { display: flex; flex-direction: column; gap: 9px; padding-bottom: 13px; border-bottom: 1px solid #1e2533; }
+    .section:last-child { border-bottom: none; }
+    .title { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: #7c879c; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .head { display: flex; justify-content: space-between; font-size: 12px; color: #c5cddc; }
+    .val { font-family: ui-monospace, monospace; color: #8f9bb0; }
+    input[type="range"] { width: 100%; accent-color: #d99b42; margin: 0; cursor: pointer; }
+    select, input[type="file"] {
+      width: 100%; background: #0d1016; color: #dce2ee; border: 1px solid #252e3e;
+      border-radius: 6px; padding: 6px 8px; font: inherit; font-size: 12px;
+    }
+    .toggle { display: flex; align-items: center; justify-content: space-between; cursor: pointer; font-size: 12px; color: #cdd5e3; }
+    .toggle input { accent-color: #d99b42; width: 15px; height: 15px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <h1>pixelsplat</h1>
+        <span class="sub">Standalone Full-Scene WebGL2 3DGS · OKLab · Bayer · CLEAN_FS</span>
+      </div>
+      <div class="tabs">
+        <button class="btn" data-mode="final" data-active="true">Pixel Art</button>
+        <button class="btn" data-mode="raw">Raw 3DGS</button>
+        <button class="btn" data-mode="depth">Depth</button>
+      </div>
+    </header>
+    <main class="viewport">
+      <canvas id="gl-canvas"></canvas>
+      <div id="error-banner"></div>
+      <div class="hud-bottom">
+        <div class="chip" id="status-readout">Baking scene…</div>
+        <div class="chip">Drag to orbit · Scroll to zoom</div>
+      </div>
+    </main>
+    <aside class="panel">
+      <div class="section">
+        <div class="title">Ingest Source</div>
+        <div class="seg">
+          <button class="btn" data-scene="chapel" data-active="true">SDF Ruin</button>
+          <button class="btn" data-scene="island">DSM Map</button>
+          <button class="btn" data-scene="crystal">Mesh</button>
+        </div>
+        <label class="field">
+          <span class="head"><span>Load 3DGS .ply file</span></span>
+          <input id="file-ply" type="file" accept=".ply" />
+        </label>
+      </div>
+
+      <div class="section">
+        <div class="title">Pixel-Art Finish (OKLab)</div>
+        <select id="sel-palette">
+          <option value="twilight">Twilight Cathedral (17 colors)</option>
+          <option value="moss">Moss Ruins (16 colors)</option>
+          <option value="ember">Ember Forge (12 colors)</option>
+          <option value="paris">Parisian Day (20 colors)</option>
+          <option value="onebit">1-Bit Ink (2 colors)</option>
+          <option value="none">Full RGB (No Quantization)</option>
+        </select>
+
+        <div class="field">
+          <div class="head"><span>Pixel Scale</span><span id="val-px" class="val">3×</span></div>
+          <input id="sl-px" type="range" min="1" max="6" value="3" />
+        </div>
+        <div class="field">
+          <div class="head"><span>4×4 Bayer Dither</span><span id="val-dither" class="val">75%</span></div>
+          <input id="sl-dither" type="range" min="0" max="100" value="75" />
+        </div>
+        <div class="field">
+          <div class="head"><span>Depth/Material Outlines</span><span id="val-outline" class="val">70%</span></div>
+          <input id="sl-outline" type="range" min="0" max="100" value="70" />
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="title">Stability &amp; Camera</div>
+        <label class="toggle"><span>Pixel-Center Snapping</span><input id="chk-snap" type="checkbox" checked /></label>
+        <label class="toggle"><span>Orphan-Speck Cleanup (CLEAN_FS)</span><input id="chk-clean" type="checkbox" checked /></label>
+        <label class="toggle"><span>Orthographic Projection</span><input id="chk-ortho" type="checkbox" /></label>
+        <label class="toggle"><span>Auto Orbit</span><input id="chk-orbit" type="checkbox" checked /></label>
+      </div>
+    </aside>
+  </div>
+  <script>__BUNDLE_JS__</script>
+</body>
+</html>
