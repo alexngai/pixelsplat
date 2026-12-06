@@ -5,3 +5,4 @@ examples/*/dist/
 *.gif
 *.mp4
 .DS_Store
+!docs/images/*.png
