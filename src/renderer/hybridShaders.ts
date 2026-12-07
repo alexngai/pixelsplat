@@ -764,8 +764,8 @@ export const COMPOSED_ISO_COMP_FS = /* glsl */ `#version 300 es
 precision highp float;
 precision highp int;
 
-uniform sampler2D u_frame;     // top-down canvas rows: R=paletteIdx, GBA=24-bit depth
-uniform sampler2D u_color;     // bottom-up canvas rows: resolved base color
+uniform sampler2D u_frame;     // top-down canvas rows: R=paletteIdx, GBA=24-bit depth (last 2 bits: page)
+uniform sampler2D u_color;     // bottom-up canvas rows: resolved color (host tints included)
 uniform sampler2D u_palette;   // 256 x N palette LUT
 uniform sampler2D u_lightTex;  // art-res light accumulation
 uniform sampler2D u_volTex;    // half-art-res volumetric accumulation
@@ -776,6 +776,7 @@ uniform vec2 u_origin;         // art grid origin (whole art px)
 uniform vec2 u_viewOrigin;     // exact (fractional) view origin in absolute art px
 uniform float u_zoom;
 uniform int u_lutRow;
+uniform int u_entityRow;       // palette row for pixels whose page includes 1
 uniform int u_shades;
 uniform int u_viewMode;        // 0=hybrid, 1=baked, 2=depth, 3=splats
 uniform float u_quantize;
@@ -785,8 +786,8 @@ out vec4 outColor;
 
 ${BAYER_4X4_GLSL}
 
-vec3 paletteAt(int idx) {
-  return texelFetch(u_palette, ivec2(clamp(idx, 0, 255), u_lutRow), 0).rgb;
+vec3 paletteAt(int idx, int row) {
+  return texelFetch(u_palette, ivec2(clamp(idx, 0, 255), row), 0).rgb;
 }
 
 void main() {
@@ -821,6 +822,8 @@ void main() {
   }
 
   int idx = int(floor(f.r * 255.0 + 0.5));
+  int page = int(floor(f.a * 255.0 + 0.5)) & 3;
+  int row = (page & 1) == 1 ? u_entityRow : u_lutRow;
   if (u_viewMode == 0 && idx > 0 && idx < 253) {
     vec3 lightRGB = lt.rgb * 4.0;
     float lightLuma = dot(lightRGB, vec3(0.30, 0.59, 0.11));
@@ -828,13 +831,15 @@ void main() {
     if (lightLuma > 0.01 || cloudShadow > 0.01) {
       int ramp = (idx - 1) / u_shades;
       int shade = (idx - 1) - ramp * u_shades;
+      // Move by the palette step rather than replacing the color, so host tints over it survive
+      vec3 own = paletteAt(idx, row);
       if (shade == 0) {
-        if (lightLuma > 1.2) baseCol = mix(baseCol, paletteAt(1 + ramp * u_shades + 1), 0.35);
+        if (lightLuma > 1.2) baseCol += 0.35 * (paletteAt(1 + ramp * u_shades + 1, row) - own);
       } else {
         float net = lightLuma * 2.4 - cloudShadow * 1.9;
         int stepDelta = u_quantize > 0.5 ? int(floor(net + bayer)) : int(round(net));
         int newShade = clamp(shade + stepDelta, 1, u_shades - 1);
-        baseCol = paletteAt(1 + ramp * u_shades + newShade);
+        baseCol = clamp(baseCol + paletteAt(1 + ramp * u_shades + newShade, row) - own, 0.0, 1.0);
         if (lightLuma > 0.05) {
           vec3 lampHue = lightRGB / max(lightLuma, 0.001);
           float tintAmt = clamp(lightLuma * (u_night > 0.5 ? 0.38 : 0.16), 0.0, 0.45);
