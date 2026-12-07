@@ -231,7 +231,7 @@ function frame() {
 
 ### pixelworld overlay pass
 
-pixelworld's overlay screen pass hands you its composed frame each frame. Return this from a layer's `screenPass(frame)`; pixelworld restores its own GL state after the pass. Fractional view origins (smooth scrolling) are handled, so lights stay locked to art pixels.
+pixelworld's overlay screen pass hands you its composed frame each frame. Return this from a layer's `screenPass(frame)`; pixelworld restores its own GL state after the pass. Fractional view origins (smooth scrolling) are handled, so lights stay locked to art pixels. Lit pixels move by the palette step instead of being replaced, so pixelworld's board decals and underlay stay visible under lights, and sprites with their own palette are stepped in `entityRow`.
 
 ```ts
 import type { OverlayPassContext, ScreenPass } from "pixelworld";
@@ -248,7 +248,7 @@ const pass: ScreenPass = {
     // pushLight / pushVolumetric for this frame
     overlay.renderComposedIsometric(
       {
-        frameTex: ctx.frameTex, colorTex: ctx.colorTex, paletteTex: ctx.paletteTex, lutRow: ctx.lutRow,
+        frameTex: ctx.frameTex, colorTex: ctx.colorTex, paletteTex: ctx.paletteTex, lutRow: ctx.lutRow, entityRow: ctx.entityRow,
         width: ctx.width, height: ctx.height, origin: ctx.origin, zoom: ctx.zoom, depthRange: ctx.depthRange,
         projX: ctx.projection.x, projY: ctx.projection.y, invProj: projectionInverse(ctx.projection),
       },
@@ -269,7 +269,7 @@ The overlay hook is on pixelworld's `feat/overlay-screen-pass` branch; its [`doc
 | Option | Default | |
 |---|---|---|
 | `viewMode` | `"hybrid"` | `"hybrid"`, `"baked"` (host only), `"depth"` or `"splats"` (light and volumetric buffers only) |
-| `night` | `false` | Stronger lamp tint; selects palette row 1 for composed frames when `lutRow` isn't set |
+| `night` | `false` | Stronger lamp tint for night palettes |
 | `bayerQuantize` | `true` | Dither light steps and volumetric alpha into 4 levels with a 4×4 Bayer matrix, and snap volumetric centers to pixels |
 | `halfResVol` | `true` | Draw volumetrics at half resolution (a quarter of the fill) |
 | `cleanup` | `true` | Speck cleanup (perspective only) |

@@ -42,14 +42,22 @@ export interface IsometricTarget {
  * (directly compatible with pixelworld's Compositor OverlayPassContext).
  */
 export interface ComposedIsometricTarget {
-  /** Composed RGBA8 texture (top-down canvas rows): R=paletteIndex (0=empty), G/B/A=24-bit depth. */
+  /**
+   * Composed RGBA8 texture (top-down canvas rows): R=paletteIndex (0=empty), G/B/A=24-bit depth whose
+   * last two bits are the page (1 = entities' own palette row, see `entityRow`).
+   */
   frameTex: WebGLTexture;
-  /** Resolved RGBA8 base color texture (bottom-up canvas rows). */
+  /**
+   * Resolved RGBA8 color texture (bottom-up canvas rows). Lit pixels move by the palette step, so tints
+   * the host painted over its palette colors (decals, underlays) survive.
+   */
   colorTex: WebGLTexture;
   /** 256xN RGBA8 palette LUT texture. */
   paletteTex: WebGLTexture;
-  /** Active palette row in paletteTex (0 = day, 1 = night). Default 0. */
+  /** The world's palette row in paletteTex. Default 0. */
   lutRow?: number;
+  /** Palette row for pixels whose depth page includes 1 (pixelworld's entities' palette). Default `lutRow`. */
+  entityRow?: number;
   /** Canvas viewport width/height in pixels. */
   width: number;
   height: number;
@@ -686,7 +694,7 @@ export class HybridOverlayRenderer {
     ]);
     this.uComposedComp = cacheUniforms(gl, this.composedCompProg, [
       "u_frame", "u_color", "u_palette", "u_lightTex", "u_volTex",
-      "u_canvasSize", "u_artSize", "u_origin", "u_viewOrigin", "u_zoom", "u_lutRow", "u_shades",
+      "u_canvasSize", "u_artSize", "u_origin", "u_viewOrigin", "u_zoom", "u_lutRow", "u_entityRow", "u_shades",
       "u_viewMode", "u_quantize", "u_night",
     ]);
   }
@@ -810,7 +818,9 @@ export class HybridOverlayRenderer {
     gl.uniform2f(u.u_origin!, gridX, gridY);
     gl.uniform2f(u.u_viewOrigin!, viewX, viewY);
     gl.uniform1f(u.u_zoom!, zoom);
-    gl.uniform1i(u.u_lutRow!, target.lutRow ?? (opts.night ? 1 : 0));
+    const lutRow = target.lutRow ?? 0;
+    gl.uniform1i(u.u_lutRow!, lutRow);
+    gl.uniform1i(u.u_entityRow!, target.entityRow ?? lutRow);
     gl.uniform1i(u.u_shades!, target.shades ?? 6);
     gl.uniform1i(u.u_viewMode!, modeInt);
     gl.uniform1f(u.u_quantize!, quantize ? 1 : 0);
