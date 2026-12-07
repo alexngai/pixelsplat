@@ -1,4 +1,4 @@
-import type { Cov3, Mat4, SplatAnimKind, SplatCamera, Vec3 } from "./types";
+import type { Cov3, Mat4, SplatAnimKind, SplatCamera, Vec3 } from "./types.js";
 
 /** Normalize a 3D vector (returns [0, 1, 0] if zero-length). */
 export function normalize3(v: Vec3): [number, number, number] {

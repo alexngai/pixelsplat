@@ -1,4 +1,4 @@
-import { BAYER_4X4_GLSL, OKLAB_PALETTE_GLSL } from "../look/shaders";
+import { BAYER_4X4_GLSL, OKLAB_PALETTE_GLSL } from "../look/shaders.js";
 
 /**
  * Full-scene 3D Gaussian Splat vertex shader:

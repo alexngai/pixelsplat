@@ -1,6 +1,6 @@
-import { SplatBuffer } from "../core/buffer";
-import { dot3, normalize3 } from "../core/math";
-import type { Vec3 } from "../core/types";
+import { SplatBuffer } from "../core/buffer.js";
+import { dot3, normalize3 } from "../core/math.js";
+import type { Vec3 } from "../core/types.js";
 
 export interface DepthMapInput {
   width: number;

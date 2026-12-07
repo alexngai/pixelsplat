@@ -1,7 +1,7 @@
-import { DepthSorter } from "../core/sort";
-import type { Mat4, Vec3 } from "../core/types";
-import { FULLSCREEN_VS, ORPHAN_CLEANUP_FS } from "../look/shaders";
-import { cacheUniforms, createFramebuffer, createTextureRGBA8, linkProgram } from "./gl";
+import { DepthSorter } from "../core/sort.js";
+import type { Mat4, Vec3 } from "../core/types.js";
+import { FULLSCREEN_VS, ORPHAN_CLEANUP_FS } from "../look/shaders.js";
+import { cacheUniforms, createFramebuffer, createTextureRGBA8, linkProgram } from "./gl.js";
 import {
   COMPOSED_ISO_COMP_FS,
   COMPOSED_ISO_LIGHT_FS,
@@ -17,8 +17,8 @@ import {
   PERSP_LIGHT_VS,
   PERSP_VOL_FS,
   PERSP_VOL_VS,
-} from "./hybridShaders";
-import { PRESENT_FS } from "./splatShaders";
+} from "./hybridShaders.js";
+import { PRESENT_FS } from "./splatShaders.js";
 
 export type HybridViewMode = "hybrid" | "baked" | "depth" | "splats";
 

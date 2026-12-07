@@ -4,7 +4,7 @@ import {
   packMeta,
   packRGB,
   quatScaleCovariance,
-} from "./math";
+} from "./math.js";
 import {
   SPLAT_STRIDE,
   SplatAnim,
@@ -12,7 +12,7 @@ import {
   type Cov3,
   type SplatOptions,
   type Vec3,
-} from "./types";
+} from "./types.js";
 
 /**
  * Dynamic, compact GPU-ready buffer of 3D Gaussian splats.

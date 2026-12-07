@@ -1,5 +1,5 @@
-import { mulMat4 } from "./math";
-import type { Bounds3D, Mat4 } from "./types";
+import { mulMat4 } from "./math.js";
+import type { Bounds3D, Mat4 } from "./types.js";
 
 /** 6 frustum plane equations (ax + by + cz + d >= 0 is inside). */
 export type FrustumPlanes = Float32Array; // 24 floats = 6 x vec4

@@ -1,5 +1,5 @@
-import type { SplatBuffer } from "./buffer";
-import { SPLAT_STRIDE, type Mat4 } from "./types";
+import type { SplatBuffer } from "./buffer.js";
+import { SPLAT_STRIDE, type Mat4 } from "./types.js";
 
 export interface SortResult {
   /** Preallocated Int32Array view `[0, count)` holding splat indices ordered back-to-front. */

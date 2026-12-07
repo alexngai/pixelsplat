@@ -1,6 +1,6 @@
-import type { SplatBuffer } from "../core/buffer";
-import { mulberry32, normalize3 } from "../core/math";
-import { SplatAnim, SplatFlags, type Bounds3D, type Vec3 } from "../core/types";
+import type { SplatBuffer } from "../core/buffer.js";
+import { mulberry32, normalize3 } from "../core/math.js";
+import { SplatAnim, SplatFlags, type Bounds3D, type Vec3 } from "../core/types.js";
 
 /** Emit a puffy 3D volumetric cumulus cloud cluster with lit top puffs and shaded underside. */
 export function emitCumulusCloud(
