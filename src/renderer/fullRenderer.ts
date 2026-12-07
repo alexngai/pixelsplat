@@ -1,8 +1,8 @@
-import type { SplatBuffer } from "../core/buffer";
-import { DepthSorter } from "../core/sort";
-import type { SplatCamera, Vec3 } from "../core/types";
-import type { OklabPalette } from "../look/palette";
-import { FULLSCREEN_VS, ORPHAN_CLEANUP_FS } from "../look/shaders";
+import type { SplatBuffer } from "../core/buffer.js";
+import { DepthSorter } from "../core/sort.js";
+import type { SplatCamera, Vec3 } from "../core/types.js";
+import type { OklabPalette } from "../look/palette.js";
+import { FULLSCREEN_VS, ORPHAN_CLEANUP_FS } from "../look/shaders.js";
 import {
   cacheUniforms,
   createFramebuffer,
@@ -10,8 +10,8 @@ import {
   createTextureRGBA32F,
   createTextureRGBA8,
   linkProgram,
-} from "./gl";
-import { FULL_POST_FS, FULL_SPLAT_FS, FULL_SPLAT_VS, PRESENT_FS } from "./splatShaders";
+} from "./gl.js";
+import { FULL_POST_FS, FULL_SPLAT_FS, FULL_SPLAT_VS, PRESENT_FS } from "./splatShaders.js";
 
 export type FullViewMode = "final" | "raw" | "depth";
 

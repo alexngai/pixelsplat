@@ -1,6 +1,6 @@
-import { SplatBuffer } from "../core/buffer";
-import { cross3, dot3, mulberry32, normalize3 } from "../core/math";
-import type { Vec3 } from "../core/types";
+import { SplatBuffer } from "../core/buffer.js";
+import { cross3, dot3, mulberry32, normalize3 } from "../core/math.js";
+import type { Vec3 } from "../core/types.js";
 
 export interface TriangleMeshInput {
   /** Flat XYZ vertex positions (`length = vertexCount * 3`). */

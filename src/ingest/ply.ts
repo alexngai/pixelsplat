@@ -1,6 +1,6 @@
-import { SplatBuffer } from "../core/buffer";
-import { quatScaleCovariance, unpackRGB } from "../core/math";
-import { SPLAT_STRIDE, type Cov3 } from "../core/types";
+import { SplatBuffer } from "../core/buffer.js";
+import { quatScaleCovariance, unpackRGB } from "../core/math.js";
+import { SPLAT_STRIDE, type Cov3 } from "../core/types.js";
 
 const SH_C0 = 0.28209479177387814;
 

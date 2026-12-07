@@ -1,6 +1,6 @@
-import { SplatBuffer } from "../core/buffer";
-import { dot3, mulberry32, normalize3 } from "../core/math";
-import { SplatFlags, type Bounds3D, type Vec3 } from "../core/types";
+import { SplatBuffer } from "../core/buffer.js";
+import { dot3, mulberry32, normalize3 } from "../core/math.js";
+import { SplatFlags, type Bounds3D, type Vec3 } from "../core/types.js";
 
 export interface SdfSample {
   /** Signed distance (negative inside, 0 on surface, positive outside). */

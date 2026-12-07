@@ -1,2 +1,2 @@
-export * from "./palette";
-export * from "./shaders";
+export * from "./palette.js";
+export * from "./shaders.js";

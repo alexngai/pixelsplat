@@ -1,4 +1,4 @@
-import type { Vec3 } from "../core/types";
+import type { Vec3 } from "../core/types.js";
 
 export interface OklabPalette {
   readonly name: string;

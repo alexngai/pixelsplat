@@ -1,4 +1,4 @@
-import { BAYER_4X4_GLSL } from "../look/shaders";
+import { BAYER_4X4_GLSL } from "../look/shaders.js";
 
 // ============================================================================
 // Isometric Hybrid Overlay Shaders (Pixelworld BakedImage RGBA8 + 16-bit depth)
