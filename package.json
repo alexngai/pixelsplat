@@ -1,6 +1,6 @@
 {
   "name": "pixelsplat",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Zero-dependency TypeScript WebGL2 library for pixel-art 3D Gaussian splats — full-scene and hybrid depth-composited lighting & volumetrics.",
   "license": "MIT",
   "type": "module",
