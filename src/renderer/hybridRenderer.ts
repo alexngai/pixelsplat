@@ -110,6 +110,12 @@ export interface HybridRenderOptions {
   outputWidth?: number;
   /** Optional output viewport height (defaults to gl.drawingBufferHeight). */
   outputHeight?: number;
+  /**
+   * How volumes cover what's under them: their accumulated opacity from `edge[0]` to `edge[1]` covers none to all of it,
+   * at most `max`. By default as accumulated (`[0, 1]`), at most 0.92 (0.85 quantized). A narrow edge draws overlapping
+   * splats as one shape with a crisp outline, like metaballs: clouds with a solid body.
+   */
+  volumeEdge?: { edge: readonly [number, number]; max?: number };
 }
 
 export interface HybridRenderStats {
@@ -118,6 +124,18 @@ export interface HybridRenderStats {
   sortMs: number;
   volWidth: number;
   volHeight: number;
+}
+
+/** A composite pass's volume coverage (`HybridRenderOptions.volumeEdge`). */
+function setVolumeEdge(
+  gl: WebGL2RenderingContext,
+  u: Record<string, WebGLUniformLocation | null | undefined>,
+  opts: HybridRenderOptions,
+): void {
+  const v = opts.volumeEdge;
+  const [lo, hi] = v?.edge ?? [0, 1];
+  gl.uniform2f(u.u_volEdge ?? null, lo, Math.max(hi, lo + 1e-3));
+  gl.uniform2f(u.u_volMax ?? null, v?.max ?? 0.92, v?.max ?? 0.85);
 }
 
 const MAX_LIGHTS = 1024;
@@ -225,7 +243,7 @@ export class HybridOverlayRenderer {
     ]);
     this.uIsoComp = cacheUniforms(gl, this.isoCompProg, [
       "u_baked", "u_palette", "u_lightTex", "u_volTex", "u_canvasSize", "u_tileSize",
-      "u_origin", "u_pan", "u_zoom", "u_viewMode", "u_quantize", "u_night", "u_shades",
+      "u_origin", "u_pan", "u_zoom", "u_viewMode", "u_quantize", "u_night", "u_shades", "u_volEdge", "u_volMax",
     ]);
 
     this.uPerspLight = cacheUniforms(gl, this.perspLightProg, [
@@ -236,7 +254,7 @@ export class HybridOverlayRenderer {
     ]);
     this.uPerspComp = cacheUniforms(gl, this.perspCompProg, [
       "u_gbuf", "u_palette", "u_lightTex", "u_volTex", "u_gbufSize", "u_farPlane",
-      "u_viewMode", "u_quantize", "u_night", "u_shades",
+      "u_viewMode", "u_quantize", "u_night", "u_shades", "u_volEdge", "u_volMax",
       "u_camForward", "u_camUp", "u_camRight", "u_tanHalfFov", "u_aspect",
     ]);
     this.uClean = cacheUniforms(gl, this.cleanProg, ["u_color", "u_depth", "u_depthGuard", "u_lumaGuard"]);
@@ -515,6 +533,7 @@ export class HybridOverlayRenderer {
     gl.uniform1i(this.uIsoComp.u_viewMode, modeInt);
     gl.uniform1f(this.uIsoComp.u_quantize, quantize ? 1 : 0);
     gl.uniform1f(this.uIsoComp.u_night, opts.night ? 1 : 0);
+    setVolumeEdge(gl, this.uIsoComp, opts);
     gl.uniform1i(this.uIsoComp.u_shades, target.shades ?? 6);
 
     gl.bindVertexArray(this.emptyVao);
@@ -627,6 +646,7 @@ export class HybridOverlayRenderer {
     gl.uniform1i(this.uPerspComp.u_viewMode, modeInt);
     gl.uniform1f(this.uPerspComp.u_quantize, quantize ? 1 : 0);
     gl.uniform1f(this.uPerspComp.u_night, opts.night ? 1 : 0);
+    setVolumeEdge(gl, this.uPerspComp, opts);
     gl.uniform1i(this.uPerspComp.u_shades, target.shades ?? 6);
     gl.uniform3f(this.uPerspComp.u_camForward, target.camForward[0], target.camForward[1], target.camForward[2]);
     gl.uniform3f(this.uPerspComp.u_camUp, target.camUp[0], target.camUp[1], target.camUp[2]);
@@ -695,7 +715,7 @@ export class HybridOverlayRenderer {
     this.uComposedComp = cacheUniforms(gl, this.composedCompProg, [
       "u_frame", "u_color", "u_palette", "u_lightTex", "u_volTex",
       "u_canvasSize", "u_artSize", "u_origin", "u_viewOrigin", "u_zoom", "u_lutRow", "u_entityRow", "u_shades",
-      "u_viewMode", "u_quantize", "u_night",
+      "u_viewMode", "u_quantize", "u_night", "u_volEdge", "u_volMax",
     ]);
   }
 
@@ -825,6 +845,7 @@ export class HybridOverlayRenderer {
     gl.uniform1i(u.u_viewMode!, modeInt);
     gl.uniform1f(u.u_quantize!, quantize ? 1 : 0);
     gl.uniform1f(u.u_night!, opts.night ? 1 : 0);
+    setVolumeEdge(gl, u, opts);
 
     gl.bindVertexArray(this.emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
