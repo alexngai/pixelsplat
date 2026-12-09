@@ -26,9 +26,13 @@
 
 ## Publishing subsequent versions (`0.1.1+`)
 
+Bump the version on `main`; landing the bump is the release. Either directly:
+
 ```sh
-npm version patch   # or minor / major (updates package.json + creates vX.Y.Z tag)
-git push origin main --follow-tags
+npm version patch   # or minor / major (updates package.json + package-lock.json, commits "X.Y.Z")
+git push origin main
 ```
 
-Pushing the `vX.Y.Z` tag triggers [`.github/workflows/release.yml`](.github/workflows/release.yml), which verifies the tag matches `package.json`, runs `npm run check`, publishes to npm with `--provenance` via OIDC, and creates a GitHub Release.
+or in a pull request (`npm version patch --no-git-tag-version`, commit, merge).
+
+Every push to `main` runs [`.github/workflows/release.yml`](.github/workflows/release.yml). When `package.json`'s version isn't on npm yet, it runs `npm run check`, publishes to npm with `--provenance` via OIDC, and creates the `vX.Y.Z` tag and its GitHub Release at that commit. Other pushes publish nothing. No tag push is needed (a local tag from `npm version` is harmless; pushing it changes nothing). To retry a failed publish, re-run the workflow, or run it by hand from the Actions tab (`workflow_dispatch`).

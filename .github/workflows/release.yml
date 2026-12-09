@@ -1,26 +1,51 @@
 name: Release
 
-# Publishes `pixelsplat` to npm using npm Trusted Publishing (OIDC + provenance,
-# zero stored NPM_TOKEN). Triggered by pushing a `vX.Y.Z` tag (or manually via
-# workflow_dispatch). See RELEASING.md for initial trusted-publisher setup.
+# Publishes `pixelsplat` when main's package.json has a version npm doesn't
+# have yet: checked, published through npm Trusted Publishing (OIDC +
+# provenance, zero stored NPM_TOKEN), then tagged `vX.Y.Z` with a GitHub
+# Release. Bumping the version is the release; no tag push needed. Pushes that
+# leave the version alone publish nothing. See RELEASING.md.
 
 on:
   push:
-    tags:
-      - "v*"
+    branches: [main]
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
-  publish:
+  check:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # create GitHub release
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      unpublished: ${{ steps.version.outputs.unpublished }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: version
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ -n "$(npm view "pixelsplat@$VERSION" version 2>/dev/null)" ]; then
+            echo "pixelsplat@$VERSION is on npm already: nothing to publish"
+            echo "unpublished=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "unpublished=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  publish:
+    needs: check
+    if: needs.check.outputs.unpublished == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the vX.Y.Z tag and GitHub Release
       id-token: write # npm OIDC trusted publishing & provenance
     steps:
       - uses: actions/checkout@v4
@@ -37,24 +62,15 @@ jobs:
       - name: Upgrade npm CLI for trusted publishing
         run: npm install -g npm@11
 
-      - name: Verify tag matches package.json version
-        if: startsWith(github.ref, 'refs/tags/v')
-        run: |
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
-          PKG_VERSION="$(node -p "require('./package.json').version")"
-          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
-            echo "::error::Tag v${TAG_VERSION} does not match package.json version ${PKG_VERSION}"
-            exit 1
-          fi
-
       - run: npm ci
       - run: npm run check
 
       - name: Publish to npm with provenance
         run: npm publish --provenance --access public
 
+      # creates the tag at this commit when it isn't on GitHub yet
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" --generate-notes --title "${GITHUB_REF_NAME}"
+          TAG: v${{ needs.check.outputs.version }}
+        run: gh release create "$TAG" --target "$GITHUB_SHA" --generate-notes --title "$TAG"

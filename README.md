@@ -292,7 +292,7 @@ npm run check           # typecheck, unit tests, ESM and .d.ts build
 npm run build:examples  # bundle the browser demos
 ```
 
-Releases are published from tags by GitHub Actions; see [RELEASING.md](RELEASING.md).
+A version bump on `main` is published to npm by GitHub Actions; see [RELEASING.md](RELEASING.md).
 
 ## License
 
