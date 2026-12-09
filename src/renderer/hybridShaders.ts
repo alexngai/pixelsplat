@@ -195,6 +195,8 @@ uniform float u_zoom;
 uniform int u_viewMode;   // 0=hybrid, 1=baked, 2=depth, 3=splats
 uniform float u_quantize;
 uniform float u_night;
+uniform vec2 u_volEdge;    // volume opacity from x to y covers none to all (0, 1: as accumulated)
+uniform vec2 u_volMax;     // the most a volume covers: smooth, quantized
 uniform int u_shades;
 
 out vec4 outColor;
@@ -272,8 +274,8 @@ void main() {
 
   if (u_viewMode == 0 && vol.a > 0.004) {
     vec3 volCol = vol.rgb / max(vol.a, 0.001);
-    float a = clamp(vol.a, 0.0, 0.92);
-    if (u_quantize > 0.5) a = clamp(floor(a * 4.0 + bayer) / 4.0, 0.0, 0.85);
+    float a = clamp((vol.a - u_volEdge.x) / (u_volEdge.y - u_volEdge.x), 0.0, u_volMax.x);
+    if (u_quantize > 0.5) a = clamp(floor(a * 4.0 + bayer) / 4.0, 0.0, u_volMax.y);
     baseCol = mix(baseCol, volCol, a);
   }
 
@@ -480,6 +482,8 @@ uniform float u_farPlane;
 uniform int u_viewMode;   // 0=hybrid, 1=baked, 2=depth, 3=splats
 uniform float u_quantize;
 uniform float u_night;
+uniform vec2 u_volEdge;    // volume opacity from x to y covers none to all (0, 1: as accumulated)
+uniform vec2 u_volMax;     // the most a volume covers: smooth, quantized
 uniform int u_shades;
 uniform vec3 u_camForward;
 uniform vec3 u_camUp;
@@ -595,8 +599,8 @@ void main() {
 
   if (u_viewMode == 0 && vol.a > 0.004) {
     vec3 volCol = vol.rgb / max(vol.a, 0.001);
-    float a = clamp(vol.a, 0.0, 0.92);
-    if (u_quantize > 0.5) a = clamp(floor(a * 4.0 + bayer) / 4.0, 0.0, 0.85);
+    float a = clamp((vol.a - u_volEdge.x) / (u_volEdge.y - u_volEdge.x), 0.0, u_volMax.x);
+    if (u_quantize > 0.5) a = clamp(floor(a * 4.0 + bayer) / 4.0, 0.0, u_volMax.y);
     baseCol = mix(baseCol, volCol, a);
   }
 
@@ -781,6 +785,8 @@ uniform int u_shades;
 uniform int u_viewMode;        // 0=hybrid, 1=baked, 2=depth, 3=splats
 uniform float u_quantize;
 uniform float u_night;
+uniform vec2 u_volEdge;    // volume opacity from x to y covers none to all (0, 1: as accumulated)
+uniform vec2 u_volMax;     // the most a volume covers: smooth, quantized
 
 out vec4 outColor;
 
@@ -852,8 +858,8 @@ void main() {
 
   if (u_viewMode == 0 && vol.a > 0.004) {
     vec3 volCol = vol.rgb / max(vol.a, 0.001);
-    float a = clamp(vol.a, 0.0, 0.92);
-    if (u_quantize > 0.5) a = clamp(floor(a * 4.0 + bayer) / 4.0, 0.0, 0.85);
+    float a = clamp((vol.a - u_volEdge.x) / (u_volEdge.y - u_volEdge.x), 0.0, u_volMax.x);
+    if (u_quantize > 0.5) a = clamp(floor(a * 4.0 + bayer) / 4.0, 0.0, u_volMax.y);
     baseCol = mix(baseCol, volCol, a);
   }
 
